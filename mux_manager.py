@@ -132,32 +132,26 @@ class MuxClient:
             credentials = f"{self.token_id}:{self.token_secret}"
             auth_header = base64.b64encode(credentials.encode()).decode()
             
-            with open("app.log", "a") as f:
-                f.write(f"DEBUG: Calling Mux whoami API...\n")
+            logger.debug("Calling Mux whoami API...")
             async with httpx.AsyncClient() as client:
                 response = await client.get(
                     "https://api.mux.com/system/v1/whoami",
                     headers={"Authorization": f"Basic {auth_header}"}
                 )
                 
-                with open("app.log", "a") as f:
-                    f.write(f"DEBUG: API response status: {response.status_code}\n")
+                logger.debug(f"API response status: {response.status_code}")
                 if response.status_code == 200:
                     data = response.json()
-                    with open("app.log", "a") as f:
-                        f.write(f"DEBUG: API response data: {data}\n")
+                    logger.debug(f"API response data: {data}")
                     env_name = data.get("data", {}).get("environment_name")
-                    with open("app.log", "a") as f:
-                        f.write(f"DEBUG: Extracted environment_name: {env_name}\n")
+                    logger.debug(f"Extracted environment_name: {env_name}")
                     return env_name or self.environment_name
                 else:
-                    with open("app.log", "a") as f:
-                        f.write(f"ERROR: Failed to get environment info: {response.status_code}\n")
-                        f.write(f"ERROR: Response: {response.text}\n")
+                    logger.error(f"Failed to get environment info: {response.status_code}")
+                    logger.error(f"Response: {response.text}")
                     return self.environment_name
         except Exception as e:
-            with open("app.log", "a") as f:
-                f.write(f"ERROR: Error getting environment info: {e}\n")
+            logger.error(f"Error getting environment info: {e}")
             return self.environment_name
     
     def create_static_rendition(self, asset_id: str) -> bool:
@@ -178,15 +172,15 @@ class MuxClient:
                     json={"resolution": "highest"}
                 )
                 
-                print(f"DEBUG: Create static rendition response: {response.status_code}")
+                logger.debug(f"Create static rendition response: {response.status_code}")
                 if response.status_code in [200, 201]:
-                    print(f"DEBUG: Static rendition created for asset {asset_id}")
+                    logger.debug(f"Static rendition created for asset {asset_id}")
                     return True
                 else:
-                    print(f"DEBUG: Failed to create static rendition: {response.text}")
+                    logger.debug(f"Failed to create static rendition: {response.text}")
                     return False
         except Exception as e:
-            print(f"DEBUG: Exception creating static rendition: {str(e)}")
+            logger.debug(f"Exception creating static rendition: {str(e)}")
             return False
         
     def list_assets_page(self, page: int = 1, limit: int = 100, environment_id: Optional[str] = None) -> Tuple[List[MuxAsset], bool]:
@@ -196,9 +190,9 @@ class MuxClient:
         """
         try:
             # Use the correct SDK API call
-            print(f"DEBUG: Requesting page {page} with limit {limit}")
+            logger.debug(f"Requesting page {page} with limit {limit}")
             response = self.assets_api.list_assets(limit=limit, page=page)
-            print(f"DEBUG: Received {len(response.data)} assets")
+            logger.debug(f"Received {len(response.data)} assets")
             assets = []
             
             for asset in response.data:
@@ -236,7 +230,13 @@ class MuxClient:
                         largest_file_size = 0
                         for file_obj in static_renditions.files:
                             if hasattr(file_obj, 'filesize') and file_obj.filesize:
-                                largest_file_size = max(largest_file_size, file_obj.filesize)
+                                try:
+                                    # Convert to int in case it's a string
+                                    filesize = int(file_obj.filesize) if isinstance(file_obj.filesize, str) else file_obj.filesize
+                                    largest_file_size = max(largest_file_size, filesize)
+                                except (ValueError, TypeError):
+                                    # Skip invalid filesize values
+                                    continue
                         
                         if largest_file_size > 0:
                             size_mb = largest_file_size / (1024 * 1024)
@@ -253,7 +253,13 @@ class MuxClient:
                     if asset.tracks:
                         for track in asset.tracks:
                             if hasattr(track, 'max_height') and track.max_height:
-                                max_height = max(max_height, track.max_height)
+                                try:
+                                    # Convert to int in case it's a string
+                                    height = int(track.max_height) if isinstance(track.max_height, str) else track.max_height
+                                    max_height = max(max_height, height)
+                                except (ValueError, TypeError):
+                                    # Skip invalid height values
+                                    continue
                     
                     # Estimate bitrate based on resolution (rough estimates)
                     if max_height >= 2160:  # 4K
@@ -276,8 +282,14 @@ class MuxClient:
                 if asset.tracks:
                     for track in asset.tracks:
                         if track.type == 'video' and track.max_height:
-                            max_resolution = f"{track.max_height}p"
-                            break
+                            try:
+                                # Ensure we have a valid height value for display
+                                height = int(track.max_height) if isinstance(track.max_height, str) else track.max_height
+                                max_resolution = f"{height}p"
+                                break
+                            except (ValueError, TypeError):
+                                # Skip invalid height values
+                                continue
                 
                 # Extract metadata if available
                 metadata = {}
@@ -286,11 +298,19 @@ class MuxClient:
                 else:
                     passthrough = None
                     
+                # Ensure duration is a float if it exists
+                duration = None
+                if asset.duration:
+                    try:
+                        duration = float(asset.duration) if isinstance(asset.duration, str) else asset.duration
+                    except (ValueError, TypeError):
+                        duration = None
+                
                 assets.append(MuxAsset(
                     id=asset.id,
                     created_at=asset.created_at,
                     status=asset.status,
-                    duration=asset.duration,
+                    duration=duration,
                     max_resolution=max_resolution,
                     playback_id=playback_id,
                     download_url=download_url,
@@ -321,21 +341,21 @@ class MuxClient:
             response = self.assets_api.get_asset(asset_id)
             asset = response.data
             
-            print(f"DEBUG: Getting download URL for asset {asset_id}")
-            print(f"DEBUG: Asset status: {asset.status}")
+            logger.debug(f"Getting download URL for asset {asset_id}")
+            logger.debug(f"Asset status: {asset.status}")
             
             # For Mux, we need to check if the asset has a master and is ready
             if hasattr(asset, 'master') and asset.master:
-                print(f"DEBUG: Asset has master: {dir(asset.master)}")
+                logger.debug(f"Asset has master: {dir(asset.master)}")
                 if hasattr(asset.master, 'url') and asset.master.url:
-                    print(f"DEBUG: Master URL: {asset.master.url}")
+                    logger.debug(f"Master URL: {asset.master.url}")
                     return asset.master.url
                 else:
-                    print(f"DEBUG: Master has no URL")
+                    logger.debug(f"Master has no URL")
             
             # Check for static renditions for downloading
             if hasattr(asset, 'static_renditions') and asset.static_renditions:
-                print(f"DEBUG: Asset has static_renditions: {asset.static_renditions}")
+                logger.debug(f"Asset has static_renditions: {asset.static_renditions}")
                 if hasattr(asset.static_renditions, 'files') and asset.static_renditions.files:
                     # Use the highest quality static rendition
                     for file_obj in asset.static_renditions.files:
@@ -347,22 +367,22 @@ class MuxClient:
             # If no static renditions, try to create them
             if hasattr(asset, 'playback_ids') and asset.playback_ids and len(asset.playback_ids) > 0:
                 playback_id = asset.playback_ids[0].id
-                print(f"DEBUG: No static renditions found, attempting to create them for asset {asset_id}")
+                logger.debug(f"No static renditions found, attempting to create them for asset {asset_id}")
                 
                 # Try to create static rendition
                 if self.create_static_rendition(asset_id):
-                    print(f"DEBUG: Static rendition creation initiated for {asset_id}")
+                    logger.debug(f"Static rendition creation initiated for {asset_id}")
                     # Note: Static renditions take time to process, so this may still fail initially
                     return f"https://stream.mux.com/{playback_id}/highest.mp4"
                 else:
-                    print(f"DEBUG: Failed to create static rendition, trying anyway: {playback_id}")
+                    logger.debug(f"Failed to create static rendition, trying anyway: {playback_id}")
                     # Still try the download URL in case it was created previously
                     return f"https://stream.mux.com/{playback_id}/highest.mp4"
             
-            print(f"DEBUG: No download URL available for asset {asset_id}")
+            logger.debug(f"No download URL available for asset {asset_id}")
             return None
         except Exception as e:
-            print(f"DEBUG: Exception getting download URL: {str(e)}")
+            logger.debug(f"Exception getting download URL: {str(e)}")
             raise Exception(f"Failed to get download URL: {str(e)}")
 
 
@@ -666,8 +686,8 @@ class ProgressModal(Screen):
     }
     
     #progress-modal {
-        width: 60;
-        height: 20;
+        width: 50;
+        height: 15;
         border: solid $primary;
         background: $surface;
         padding: 1;
@@ -711,29 +731,34 @@ class ProgressModal(Screen):
             Static(f"{action_text} Assets", classes="modal-title"),
             Static(f"Processing {self.total} asset(s)...", id="progress-summary", classes="progress-line"),
             Static("", id="current-asset", classes="progress-line"),
-            Static("Overall: 0%", id="overall-progress", classes="progress-line"),
+            Static(f"Overall: 0/{self.total}", id="overall-progress", classes="progress-line"),
             Static("File: 0%", id="file-progress", classes="progress-line"),
             Button("Cancel", id="cancel-progress", variant="error", classes="progress-buttons"),
             id="progress-modal"
         )
     
-    def update_progress(self, completed: int, total: int, current_asset: str = "", file_progress: int = 0):
+    def update_progress(self, completed: int, total: int, current_asset: str = "", file_progress: int = 0, downloaded_mb: float = 0, total_mb: float = 0):
         """Update the progress display."""
         self.completed = completed
         
-        # Update overall progress
-        overall_percent = int((completed / total) * 100) if total > 0 else 0
+        # Update overall progress (without percentage, just counter)
         overall_progress = self.query_one("#overall-progress", Static)
-        overall_progress.update(f"Overall: {overall_percent}% ({completed}/{total})")
+        overall_progress.update(f"Overall: {completed}/{total}")
         
         # Update current asset
         if current_asset:
             current_asset_widget = self.query_one("#current-asset", Static)
             current_asset_widget.update(f"Current: {current_asset}")
         
-        # Update file progress
+        # Update file progress with MB information
         file_progress_widget = self.query_one("#file-progress", Static)
-        file_progress_widget.update(f"File: {file_progress}%")
+        if total_mb > 0:
+            file_progress_widget.update(f"File: {file_progress}% ({downloaded_mb:.1f}/{total_mb:.1f} MB)")
+        else:
+            file_progress_widget.update(f"File: {file_progress}%")
+        
+        # Force screen refresh to show updates immediately
+        self.refresh()
     
     @on(Button.Pressed, "#cancel-progress")
     def on_cancel(self):
@@ -1075,18 +1100,15 @@ class MuxManagerApp(App):
     
     async def _update_environment_name(self):
         """Update the current environment name from the API."""
-        with open("app.log", "a") as f:
-            f.write(f"DEBUG: _update_environment_name called. client={bool(self.current_client)}, env={self.current_environment.name if self.current_environment else None}\n")
+        logger.debug(f"_update_environment_name called. client={bool(self.current_client)}, env={self.current_environment.name if self.current_environment else None}")
         
         if self.current_client and self.current_environment:
             try:
-                with open("app.log", "a") as f:
-                    f.write(f"DEBUG: About to call get_environment_info for {self.current_environment.name}\n")
+                logger.debug(f"About to call get_environment_info for {self.current_environment.name}")
                 
                 real_name = await self.current_client.get_environment_info()
                 
-                with open("app.log", "a") as f:
-                    f.write(f"DEBUG: get_environment_info returned: {real_name}\n")
+                logger.debug(f"get_environment_info returned: {real_name}")
                 
                 if real_name and real_name != self.current_environment.name:
                     old_name = self.current_environment.name
@@ -1099,14 +1121,11 @@ class MuxManagerApp(App):
                     env_header = self.query_one("#env-header", Static)
                     env_header.update(f"Environment: {real_name}")
                     
-                    with open("app.log", "a") as f:
-                        f.write(f"INFO: Updated environment name from '{old_name}' to '{real_name}'\n")
+                    logger.info(f"Updated environment name from '{old_name}' to '{real_name}'")
                 elif real_name:
-                    with open("app.log", "a") as f:
-                        f.write(f"DEBUG: Environment name unchanged: {real_name}\n")
+                    logger.debug(f"Environment name unchanged: {real_name}")
             except Exception as e:
-                with open("app.log", "a") as f:
-                    f.write(f"ERROR: Failed to get environment name: {e}\n")
+                logger.error(f"Failed to get environment name: {e}")
     
     def _save_environment_display_name(self, env_id: str, display_name: str):
         """Save the display name for an environment to the config file."""
@@ -1230,8 +1249,7 @@ class MuxManagerApp(App):
             await self.load_current_page()
         else:
             # Multiple environments - auto-select the first one
-            with open("app.log", "a") as f:
-                f.write(f"INFO: Auto-selecting first environment from {len(self.environments)} available: {self.environments[0].name}\n")
+            logger.info(f"Auto-selecting first environment from {len(self.environments)} available: {self.environments[0].name}")
             status = self.query_one("#status-bar", Static)
             status.update("Auto-selecting first environment...")
             
@@ -1293,19 +1311,24 @@ class MuxManagerApp(App):
     
     async def load_current_page(self):
         """Load assets for the current page."""
-        with open("debug.log", "a") as f:
-            f.write(f"DEBUG: load_current_page called, env={self.current_environment.name if self.current_environment else None}\n")
+        logger.debug(f"load_current_page called, env={self.current_environment.name if self.current_environment else None}")
         if not self.current_environment or not self.current_client:
-            with open("debug.log", "a") as f:
-                f.write(f"DEBUG: load_current_page exiting early - no env or client\n")
+            logger.debug(f"load_current_page exiting early - no env or client")
             return
         
-        table = self.query_one("#asset-table", DataTable)
-        env_header = self.query_one("#env-header", Static)
-        status = self.query_one("#status-bar", Static)
-        page_info = self.query_one("#page-info", Static)
-        prev_btn = self.query_one("#prev-btn", Button)
-        next_btn = self.query_one("#next-btn", Button)
+        # Check if UI elements are ready before proceeding
+        try:
+            table = self.query_one("#asset-table", DataTable)
+            env_header = self.query_one("#env-header", Static)
+            status = self.query_one("#status-bar", Static)
+            page_info = self.query_one("#page-info", Static)
+            prev_btn = self.query_one("#prev-btn", Button)
+            next_btn = self.query_one("#next-btn", Button)
+        except Exception as e:
+            logger.debug(f"UI elements not ready yet, deferring load_current_page: {e}")
+            # Schedule to try again later
+            self.set_timer(0.1, self.load_current_page)
+            return
         
         # Update environment header
         env_header.update(f"Environment: {self.current_environment.name}")
@@ -1635,6 +1658,17 @@ class MuxManagerApp(App):
                         
                         if url:
                             filename = download_dir / f"{env_name.replace(' ', '_')}_{asset.id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
+                            
+                            # Check if file already exists and prompt for overwrite
+                            if filename.exists():
+                                should_overwrite = await self._show_overwrite_dialog(str(filename))
+                                
+                                if not should_overwrite:
+                                    # User chose not to overwrite, skip this file
+                                    completed += 1
+                                    progress_screen.update_progress(completed, total, f"Skipped: {asset.asset_name}", 100)
+                                    continue
+                            
                             try:
                                 await self._download_file_with_progress(url, filename, progress_screen, completed, total, asset.asset_name)
                             except Exception as download_error:
@@ -1688,6 +1722,37 @@ class MuxManagerApp(App):
         from textual.widgets import Button
         
         class ErrorDialog(Screen):
+            CSS = """
+            ErrorDialog {
+                align: center middle;
+            }
+            
+            #error-dialog {
+                width: 60;
+                height: auto;
+                border: solid $error;
+                background: $surface;
+                padding: 2;
+            }
+            
+            #error-dialog .title {
+                color: $error;
+                text-style: bold;
+                text-align: center;
+                margin-bottom: 1;
+            }
+            
+            #error-dialog Static {
+                text-align: center;
+                margin-bottom: 1;
+            }
+            
+            #ok-btn {
+                margin: 1 auto;
+                width: 10;
+            }
+            """
+            
             def __init__(self, title: str, message: str):
                 super().__init__()
                 self.title = title
@@ -1706,6 +1771,77 @@ class MuxManagerApp(App):
                 self.dismiss()
         
         await self.push_screen_wait(ErrorDialog(title, message))
+    
+    async def _show_overwrite_dialog(self, filename: str) -> bool:
+        """Show an overwrite confirmation dialog. Returns True if user wants to overwrite."""
+        from textual.widgets import Button
+        
+        class OverwriteDialog(Screen):
+            CSS = """
+            OverwriteDialog {
+                align: center middle;
+            }
+            
+            #overwrite-dialog {
+                width: 60;
+                height: auto;
+                border: solid $warning;
+                background: $surface;
+                padding: 2;
+            }
+            
+            #overwrite-dialog .title {
+                color: $warning;
+                text-style: bold;
+                text-align: center;
+                margin-bottom: 1;
+            }
+            
+            #overwrite-dialog Static {
+                text-align: center;
+                margin-bottom: 1;
+            }
+            
+            .button-row {
+                align: center middle;
+                margin-top: 1;
+            }
+            
+            .button-row Button {
+                margin: 0 1;
+            }
+            """
+            
+            def __init__(self, filename: str):
+                super().__init__()
+                self.filename = filename
+                self.result = False
+            
+            def compose(self) -> ComposeResult:
+                yield Container(
+                    Static("File Already Exists", classes="title"),
+                    Static(f"The file already exists:\n{self.filename}"),
+                    Static("Do you want to overwrite it?"),
+                    Horizontal(
+                        Button("Yes, Overwrite", id="yes-btn", variant="error"),
+                        Button("No, Skip", id="no-btn", variant="primary"),
+                        classes="button-row"
+                    ),
+                    id="overwrite-dialog"
+                )
+            
+            @on(Button.Pressed, "#yes-btn")
+            def on_yes(self):
+                self.result = True
+                self.dismiss(True)
+            
+            @on(Button.Pressed, "#no-btn")
+            def on_no(self):
+                self.result = False
+                self.dismiss(False)
+        
+        result = await self.push_screen_wait(OverwriteDialog(filename))
+        return result if result is not None else False
     
     async def _download_file_with_progress(self, url: str, filepath: Path, progress_screen, completed: int, total: int, asset_name: str):
         """Download file with progress updates."""
@@ -1730,7 +1866,9 @@ class MuxManagerApp(App):
                             # Update file progress
                             if total_size > 0:
                                 file_progress = int((downloaded / total_size) * 80) + 20  # 20-100%
-                                progress_screen.update_progress(completed, total, asset_name, file_progress)
+                                downloaded_mb = downloaded / (1024 * 1024)  # Convert bytes to MB
+                                total_mb = total_size / (1024 * 1024)  # Convert bytes to MB
+                                progress_screen.update_progress(completed, total, asset_name, file_progress, downloaded_mb, total_mb)
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 raise Exception(f"Download URL not found (404). The asset may not be available for download.")

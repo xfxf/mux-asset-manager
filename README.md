@@ -69,18 +69,17 @@ python mux_manager.py
 
 ### Workflow
 
-1. **Environment Selection**: On startup, the app fetches available environments/spaces from your Mux account and presents them for selection
-2. **Asset Listing**: After selecting an environment, all assets in that environment are displayed
+1. **Environment Auto-Selection**: On startup, the app auto-selects the first configured environment (or guides you to add one if none exist)
+2. **Asset Listing**: Assets are displayed in a paginated table with detailed information
 3. **Asset Selection**: Navigate and select multiple assets using keyboard controls
 4. **Perform Actions**: Execute download, delete, or download & delete operations on selected assets
 
 ### Keyboard Controls
 
 - `↑/↓` - Navigate through assets
-- `Space` - Toggle selection on current asset
+- `Space` or `Enter` - Toggle selection on current asset
 - `a` - Perform action on selected assets (opens action menu)
-- `e` - Change environment
-- `m` - Manage environments (add/delete environments)
+- `m` - Manage environments (add/delete/switch environments)
 - `s` - Settings (change download directory)
 - `n/p` - Next/Previous page
 - `r` - Refresh asset list
@@ -89,7 +88,7 @@ python mux_manager.py
 ### Action Menu
 
 When you press `a` with selected assets, you can choose:
-- **Download** - Download selected assets to `downloads/` folder
+- **Download** - Download selected assets as MP4 files (automatically creates static renditions if needed)
 - **Download & Delete** - Download assets then delete from Mux
 - **Delete** - Delete assets from Mux without downloading
 - **Cancel** - Return to main view
@@ -110,9 +109,9 @@ Downloaded assets are saved to your configured download directory (default: `ass
 - The environment is immediately available for use
 
 ### Switching Environments  
-- Press `e` to switch between configured environments
+- Press `m` to open environment management, then select an environment
 - Each environment shows its own set of assets
-- Selections are maintained per environment
+- Environment names are auto-detected from the Mux API
 
 ### Deleting Environments
 - Press `m` to open environment management  
@@ -127,14 +126,21 @@ Downloaded assets are saved to your configured download directory (default: `ass
 
 ## Notes
 
+- **Modal Dialogs**: Download progress and error messages are displayed in centered modal popups
+- **Smart Downloads**: Automatically handles Mux static renditions for MP4 downloads
 - **Pagination**: The app loads 100 assets per page for optimal performance
 - **Environment Isolation**: Each environment has completely separate assets (as per Mux's design)
 - **Download Performance**: Large video downloads may take time depending on your connection
 - **Permanent Deletion**: Deleted assets cannot be recovered - use with caution
 - **Config Management**: The app automatically manages your `config.ini` file
+- **Comprehensive Logging**: All operations are logged with timestamps to `app.log`
 - **Latest SDK**: Uses Mux Python SDK v5.1.0 for full API compatibility
 
 ## Troubleshooting
+
+### "config.ini not found" Error
+- Copy `config.ini.template` to `config.ini` and add your API credentials
+- Or let the app guide you through adding your first environment
 
 ### "No environments found"
 - The app will automatically guide you to add your first environment
@@ -143,9 +149,23 @@ Downloaded assets are saved to your configured download directory (default: `ass
 ### "Failed to connect"
 - Check your API credentials are correct
 - Verify network connectivity
-- Ensure your API token has the required permissions
+- Ensure your API token has the required permissions (`video:read` and `video:write`)
 
 ### "No assets found"
 - Verify you're connected to the correct environment
 - Check that assets exist in that Mux environment
 - Try refreshing with `r` key
+
+### "404 Errors During Download"
+- The asset may not have static renditions enabled
+- The application will attempt to create them automatically
+- Wait a few minutes for processing, then try again
+
+### "UI Elements Not Loading"
+- The application includes retry logic for UI initialization
+- Try refreshing with 'R' or restart the application
+
+### Getting Help
+1. Check the application logs in `app.log` for detailed error information
+2. Verify your Mux API credentials have the required permissions
+3. Ensure your network connection is stable for API operations
