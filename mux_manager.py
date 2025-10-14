@@ -159,6 +159,35 @@ class MuxClient:
             with open("app.log", "a") as f:
                 f.write(f"ERROR: Error getting environment info: {e}\n")
             return self.environment_name
+    
+    def create_static_rendition(self, asset_id: str) -> bool:
+        """Create a static rendition for an asset to enable downloads."""
+        try:
+            import httpx
+            import base64
+            
+            # Create basic auth header
+            credentials = f"{self.token_id}:{self.token_secret}"
+            auth_header = base64.b64encode(credentials.encode()).decode()
+            
+            # Use httpx for synchronous request since this is called in executor
+            with httpx.Client() as client:
+                response = client.post(
+                    f"https://api.mux.com/video/v1/assets/{asset_id}/static-renditions",
+                    headers={"Authorization": f"Basic {auth_header}"},
+                    json={"resolution": "highest"}
+                )
+                
+                print(f"DEBUG: Create static rendition response: {response.status_code}")
+                if response.status_code in [200, 201]:
+                    print(f"DEBUG: Static rendition created for asset {asset_id}")
+                    return True
+                else:
+                    print(f"DEBUG: Failed to create static rendition: {response.text}")
+                    return False
+        except Exception as e:
+            print(f"DEBUG: Exception creating static rendition: {str(e)}")
+            return False
         
     def list_assets_page(self, page: int = 1, limit: int = 100, environment_id: Optional[str] = None) -> Tuple[List[MuxAsset], bool]:
         """
@@ -304,12 +333,31 @@ class MuxClient:
                 else:
                     print(f"DEBUG: Master has no URL")
             
-            # If no master URL, check playback URLs as fallback
+            # Check for static renditions for downloading
+            if hasattr(asset, 'static_renditions') and asset.static_renditions:
+                print(f"DEBUG: Asset has static_renditions: {asset.static_renditions}")
+                if hasattr(asset.static_renditions, 'files') and asset.static_renditions.files:
+                    # Use the highest quality static rendition
+                    for file_obj in asset.static_renditions.files:
+                        if hasattr(file_obj, 'name') and 'highest' in file_obj.name:
+                            if hasattr(asset, 'playback_ids') and asset.playback_ids:
+                                playback_id = asset.playback_ids[0].id
+                                return f"https://stream.mux.com/{playback_id}/highest.mp4"
+            
+            # If no static renditions, try to create them
             if hasattr(asset, 'playback_ids') and asset.playback_ids and len(asset.playback_ids) > 0:
                 playback_id = asset.playback_ids[0].id
-                print(f"DEBUG: Using playback ID: {playback_id}")
-                # Note: This may not work for downloads, but let's see what happens
-                return f"https://stream.mux.com/{playback_id}.m3u8"
+                print(f"DEBUG: No static renditions found, attempting to create them for asset {asset_id}")
+                
+                # Try to create static rendition
+                if self.create_static_rendition(asset_id):
+                    print(f"DEBUG: Static rendition creation initiated for {asset_id}")
+                    # Note: Static renditions take time to process, so this may still fail initially
+                    return f"https://stream.mux.com/{playback_id}/highest.mp4"
+                else:
+                    print(f"DEBUG: Failed to create static rendition, trying anyway: {playback_id}")
+                    # Still try the download URL in case it was created previously
+                    return f"https://stream.mux.com/{playback_id}/highest.mp4"
             
             print(f"DEBUG: No download URL available for asset {asset_id}")
             return None
@@ -607,6 +655,90 @@ class SettingsScreen(Screen):
     @on(Button.Pressed, "#cancel-settings")
     def on_cancel(self):
         self.dismiss(None)
+
+
+class ProgressModal(Screen):
+    """Modal dialog for showing download progress."""
+    
+    CSS = """
+    ProgressModal {
+        align: center middle;
+    }
+    
+    #progress-modal {
+        width: 60;
+        height: 20;
+        border: solid $primary;
+        background: $surface;
+        padding: 1;
+    }
+    
+    .modal-title {
+        color: $primary;
+        text-style: bold;
+        text-align: center;
+        margin-bottom: 1;
+    }
+    
+    .progress-line {
+        margin: 0 0 1 0;
+    }
+    
+    .progress-buttons {
+        align: center middle;
+        margin-top: 1;
+    }
+    """
+    
+    def __init__(self, assets: List[MuxAsset], action: str, download_dir: str):
+        super().__init__()
+        self.assets = assets
+        self.action = action
+        self.download_dir = download_dir
+        self.completed = 0
+        self.total = len(assets)
+        self.current_asset = None
+        self.cancelled = False
+    
+    def compose(self) -> ComposeResult:
+        action_text = {
+            "download": "Downloading",
+            "delete": "Deleting", 
+            "download_delete": "Downloading & Deleting"
+        }.get(self.action, "Processing")
+        
+        yield Container(
+            Static(f"{action_text} Assets", classes="modal-title"),
+            Static(f"Processing {self.total} asset(s)...", id="progress-summary", classes="progress-line"),
+            Static("", id="current-asset", classes="progress-line"),
+            Static("Overall: 0%", id="overall-progress", classes="progress-line"),
+            Static("File: 0%", id="file-progress", classes="progress-line"),
+            Button("Cancel", id="cancel-progress", variant="error", classes="progress-buttons"),
+            id="progress-modal"
+        )
+    
+    def update_progress(self, completed: int, total: int, current_asset: str = "", file_progress: int = 0):
+        """Update the progress display."""
+        self.completed = completed
+        
+        # Update overall progress
+        overall_percent = int((completed / total) * 100) if total > 0 else 0
+        overall_progress = self.query_one("#overall-progress", Static)
+        overall_progress.update(f"Overall: {overall_percent}% ({completed}/{total})")
+        
+        # Update current asset
+        if current_asset:
+            current_asset_widget = self.query_one("#current-asset", Static)
+            current_asset_widget.update(f"Current: {current_asset}")
+        
+        # Update file progress
+        file_progress_widget = self.query_one("#file-progress", Static)
+        file_progress_widget.update(f"File: {file_progress}%")
+    
+    @on(Button.Pressed, "#cancel-progress")
+    def on_cancel(self):
+        self.cancelled = True
+        self.dismiss({"cancelled": True})
 
 
 class ProgressScreen(Screen):
@@ -1476,8 +1608,8 @@ class MuxManagerApp(App):
         if action in ["download", "download_delete"]:
             download_dir.mkdir(parents=True, exist_ok=True)
         
-        # Show progress screen
-        progress_screen = ProgressScreen(selected_assets, action, str(download_dir))
+        # Show progress modal
+        progress_screen = ProgressModal(selected_assets, action, str(download_dir))
         await self.push_screen(progress_screen)
         
         env_name = self.current_environment.name if self.current_environment else "unknown"

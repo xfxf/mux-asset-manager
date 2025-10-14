@@ -2,3 +2,4 @@ config.ini
 venv
 *.pyc
 assets/*
+*.log
