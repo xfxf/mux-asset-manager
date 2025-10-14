@@ -1,0 +1,18 @@
+# Mux environments configuration
+# Each environment requires its own API token pair from Mux dashboard
+
+[production]
+token_id = your_production_token_id_here
+token_secret = your_production_token_secret_here
+
+[staging]
+token_id = your_staging_token_id_here
+token_secret = your_staging_token_secret_here
+
+[development]
+token_id = your_development_token_id_here
+token_secret = your_development_token_secret_here
+
+[settings]
+# Directory where downloaded assets will be saved (relative or absolute path)
+download_dir = assets

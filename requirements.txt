@@ -1,0 +1,6 @@
+textual==0.47.1
+mux-python==5.1.0
+requests==2.31.0
+httpx==0.25.2
+configparser==6.0.0
+rich==13.7.0
