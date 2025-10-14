@@ -14,12 +14,12 @@ A terminal user interface for managing Mux video assets across multiple environm
 
 ## Setup
 
-1. Install dependencies:
+1. **Install dependencies**:
 ```bash
 pip install -r requirements.txt
 ```
 
-2. Run the application:
+2. **Run the application**:
 ```bash
 python mux_manager.py
 ```
@@ -168,4 +168,5 @@ Downloaded assets are saved to your configured download directory (default: `ass
 ### Getting Help
 1. Check the application logs in `app.log` for detailed error information
 2. Verify your Mux API credentials have the required permissions
+
 3. Ensure your network connection is stable for API operations
